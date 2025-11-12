@@ -1,0 +1,670 @@
+# Siteflow Equipements - Cursor Rules
+
+## Project Overview
+This is a full-stack equipment and maintenance management system built with FastAPI (Python) backend and React + TypeScript frontend.
+
+**Purpose**: Track equipment, manage maintenance tasks, handle checklists, and generate reports for industrial/construction companies.
+
+## Technology Stack
+
+### Backend (FastAPI + PostgreSQL)
+- **Framework**: FastAPI 0.109.0
+- **Database**: PostgreSQL 15+ with SQLAlchemy 2.0.25 ORM
+- **Migrations**: Alembic
+- **Authentication**: JWT tokens (access + refresh)
+- **Password**: bcrypt 4.x (NOT 5.x - compatibility with passlib 1.7.4)
+- **Validation**: Pydantic v2
+- **Python**: 3.11+ with virtual environment at `backend/venv`
+
+### Frontend (React + TypeScript)
+- **Framework**: React 18 with TypeScript
+- **Build Tool**: Vite 5
+- **UI Library**: shadcn/ui components + Tailwind CSS
+- **State Management**: TanStack Query (React Query)
+- **Routing**: React Router v6
+- **HTTP Client**: Axios with interceptors
+- **Forms**: React Hook Form + Zod
+
+## Project Structure
+
+```
+equipement/
+├── backend/
+│   ├── venv/                    # Python virtual environment
+│   ├── app/
+│   │   ├── api/v1/endpoints/   # API route handlers
+│   │   ├── core/               # Config, database, security
+│   │   ├── models/             # SQLAlchemy models (11 models)
+│   │   ├── schemas/            # Pydantic schemas
+│   │   ├── services/           # Business logic
+│   │   └── utils/              # Utility functions
+│   ├── alembic/                # Database migrations
+│   ├── .env                    # Environment configuration
+│   └── main.py                 # FastAPI app entry point
+├── frontend/
+│   ├── src/
+│   │   ├── components/         # React components
+│   │   ├── pages/              # Page components
+│   │   ├── services/           # API client
+│   │   ├── lib/                # Utilities & contexts
+│   │   └── types/              # TypeScript types
+│   └── .env.local              # Frontend config
+└── docker-compose.yml          # Docker setup (has port conflicts)
+```
+
+## Critical Configuration
+
+### Ports
+- **Backend**: 8001 (NOT 8000 - avoid conflict)
+- **Frontend**: 5173 or 5175 (Vite assigns dynamically)
+- **PostgreSQL**: 5432 (system service)
+- **Redis**: 6379 (system service)
+
+### CORS Configuration (CRITICAL!)
+**Location**: `backend/app/core/config.py`
+
+```python
+# CORRECT - Use List[str] NOT List[AnyHttpUrl]
+BACKEND_CORS_ORIGINS: List[str] = []
+
+# AnyHttpUrl adds trailing slashes which breaks CORS!
+# Browser sends: http://localhost:5173
+# AnyHttpUrl makes: http://localhost:5173/
+# Result: CORS error
+```
+
+**In .env file**:
+```bash
+# JSON array format, NO trailing slashes
+BACKEND_CORS_ORIGINS=["http://localhost:5173","http://localhost:5175"]
+```
+
+### Database Connection
+```python
+DATABASE_URL=postgresql://postgres:postgres@localhost:5432/siteflow_equipements
+```
+
+## Database Schema (18 Tables)
+
+### Phase 1 - Core Tables
+1. **users** - Authentication, roles (ADMINISTRATOR, MANAGER, TECHNICIAN, VIEWER)
+2. **equipment** - Main equipment registry
+3. **technical_sheets** - Equipment specifications (1-to-1 with equipment)
+4. **documents** - File attachments for equipment
+5. **categories** - Equipment categories
+6. **families** - Equipment families
+7. **equipment_assignments** - Assignment tracking
+8. **equipment_locations** - Location history
+9. **equipment_dependencies** - Parent-child relationships between equipment (tree structure)
+
+### Phase 2 - Maintenance Tables
+10. **maintenance_tasks** - Task management
+11. **checklists** - Template checklists
+12. **checklist_items** - Individual questions
+13. **task_checklists** - Links tasks to checklists
+14. **checklist_responses** - User answers
+15. **attachments** - Photos and files
+16. **signatures** - Electronic signatures
+17. **intervention_reports** - PDF reports
+18. **notifications** - User notifications
+19. **status_definitions** - Custom status definitions
+
+## Coding Standards
+
+### Backend (Python)
+
+#### File Organization
+- One model per file in `models/`
+- Pydantic schemas in `schemas/` matching model names
+- API endpoints grouped by resource in `api/v1/endpoints/`
+
+#### Naming Conventions
+```python
+# Models: PascalCase
+class Equipment(Base):
+    __tablename__ = "equipment"  # lowercase, plural
+
+# Schemas: PascalCase with suffix
+class EquipmentCreate(BaseModel):
+class EquipmentResponse(BaseModel):
+
+# Endpoints: snake_case
+async def get_equipment():
+async def create_equipment():
+
+# Database columns: snake_case
+created_at = Column(DateTime)
+equipment_id = Column(UUID)
+```
+
+#### Common Patterns
+
+**Database Models**:
+```python
+import uuid
+from sqlalchemy import Column, String, DateTime, ForeignKey
+from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.orm import relationship
+
+class MyModel(Base):
+    __tablename__ = "my_models"
+    
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, index=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+```
+
+**API Endpoints**:
+```python
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.orm import Session
+
+router = APIRouter()
+
+@router.get("", response_model=list[MySchema])
+async def list_items(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    items = db.query(MyModel).all()
+    return items
+```
+
+**Pagination Pattern**:
+```python
+from math import ceil
+
+# Apply filters
+query = db.query(Equipment)
+if search:
+    query = query.filter(Equipment.name.ilike(f"%{search}%"))
+
+# Count and paginate
+total = query.count()
+offset = (page - 1) * page_size
+items = query.offset(offset).limit(page_size).all()
+
+return {
+    "items": items,
+    "total": total,
+    "page": page,
+    "page_size": page_size,
+    "pages": ceil(total / page_size)
+}
+```
+
+**Circular Dependency Detection** (for tree structures):
+```python
+def check_circular_dependency(db: Session, parent_id: UUID, child_id: UUID) -> bool:
+    """Returns True if adding parent->child would create a cycle"""
+    if parent_id == child_id:
+        return True
+    
+    # BFS to check if parent_id is descendant of child_id
+    visited = set()
+    queue = [child_id]
+    
+    while queue:
+        current = queue.pop(0)
+        if current in visited:
+            continue
+        visited.add(current)
+        
+        if current == parent_id:
+            return True  # Cycle detected
+        
+        # Get children of current node
+        children = db.query(EquipmentDependency).filter(
+            EquipmentDependency.parent_equipment_id == current
+        ).all()
+        
+        for dep in children:
+            if dep.child_equipment_id not in visited:
+                queue.append(dep.child_equipment_id)
+    
+    return False
+```
+
+### Frontend (React + TypeScript)
+
+#### File Organization
+```
+components/
+├── ui/           # shadcn/ui base components (Button, Card, Input)
+├── equipment/    # Equipment-specific components
+├── tasks/        # Task-specific components
+└── layout/       # Layout components (Layout, Sidebar)
+
+pages/
+├── LoginPage.tsx
+├── DashboardPage.tsx
+└── EquipmentListPage.tsx
+```
+
+#### Naming Conventions
+```typescript
+// Components: PascalCase
+export function EquipmentList() {}
+export function EquipmentCard() {}
+
+// Hooks: camelCase with "use" prefix
+const { data, isLoading } = useEquipment();
+const { user } = useAuth();
+
+// Types: PascalCase
+interface Equipment {}
+type EquipmentStatus = 'AVAILABLE' | 'IN_USE';
+
+// Constants: UPPER_SNAKE_CASE
+const API_BASE_URL = 'http://localhost:8001';
+```
+
+#### Common Patterns
+
+**API Client** (`services/api.ts`):
+```typescript
+class ApiService {
+  private client: AxiosInstance;
+  
+  constructor() {
+    this.client = axios.create({
+      baseURL: API_BASE_URL,
+    });
+    
+    // Add auth token to requests
+    this.client.interceptors.request.use((config) => {
+      const token = localStorage.getItem('access_token');
+      if (token) {
+        config.headers.Authorization = `Bearer ${token}`;
+      }
+      return config;
+    });
+  }
+}
+```
+
+**TanStack Query Pattern**:
+```typescript
+const { data, isLoading, error } = useQuery({
+  queryKey: ['equipment', page, search],
+  queryFn: () => api.getEquipment({ page, search }),
+});
+```
+
+**Protected Routes**:
+```typescript
+function ProtectedRoute({ children }) {
+  const { isAuthenticated, isLoading } = useAuth();
+  
+  if (isLoading) return <div>Loading...</div>;
+  if (!isAuthenticated) return <Navigate to="/login" />;
+  
+  return <>{children}</>;
+}
+```
+
+## Authentication
+
+### JWT Token Flow
+1. User logs in → receives `access_token` (30 min) + `refresh_token` (7 days)
+2. Store both in `localStorage`
+3. Include `access_token` in Authorization header
+4. On 401 error → use `refresh_token` to get new tokens
+5. Retry original request
+
+### Role-Based Access
+```python
+# Backend
+@router.post("")
+async def create_equipment(
+    current_user: User = Depends(require_role(["ADMINISTRATOR", "MANAGER"]))
+):
+    pass
+```
+
+**Roles**:
+- **ADMINISTRATOR**: Full access, user management
+- **MANAGER**: Manage equipment/tasks, no user management
+- **TECHNICIAN**: Complete assigned tasks, limited edit
+- **VIEWER**: Read-only access
+
+## Common Issues & Solutions
+
+### Issue: CORS Error
+**Symptoms**: `No 'Access-Control-Allow-Origin' header`
+
+**Solution**:
+1. Check `BACKEND_CORS_ORIGINS` in `backend/.env`
+2. Ensure frontend port is included
+3. Restart backend server
+4. **CRITICAL**: Use `List[str]` NOT `List[AnyHttpUrl]` in config.py
+
+### Issue: Database Migration Errors
+**Solution**:
+```bash
+cd backend
+source venv/bin/activate
+
+# Create migration
+alembic revision --autogenerate -m "description"
+
+# Review generated file in alembic/versions/
+
+# Apply migration
+alembic upgrade head
+
+# Rollback if needed
+alembic downgrade -1
+```
+
+### Issue: bcrypt Version Conflict
+**Symptom**: `password cannot be longer than 72 bytes`
+
+**Solution**:
+```bash
+# Use bcrypt 4.x, NOT 5.x
+pip install 'bcrypt<5.0' --force-reinstall
+```
+
+### Issue: Frontend Not Connecting to Backend
+**Check**:
+1. Frontend `.env.local`: `VITE_API_URL=http://localhost:8001`
+2. Backend running on port 8001
+3. CORS configured correctly
+4. Hard refresh browser: `Ctrl+Shift+R`
+
+### Issue: 422 Unprocessable Entity
+**Symptom**: API returns 422 when passing query parameters
+
+**Common Cause**: Query parameter validation error
+- Check if `page_size` exceeds backend limit (default max: 100)
+- Verify all required parameters are provided
+- Ensure parameter types match (string/number/boolean)
+
+**Example Fix**:
+```typescript
+// ❌ Wrong - exceeds limit
+api.getEquipment({ page: 1, page_size: 1000 })
+
+// ✅ Correct - within limit
+api.getEquipment({ page: 1, page_size: 100 })
+```
+
+## Development Workflow
+
+### Starting Development Servers
+
+**Backend**:
+```bash
+cd /home/aym/equipement/backend
+source venv/bin/activate
+uvicorn main:app --reload --host 0.0.0.0 --port 8001
+```
+
+**Frontend**:
+```bash
+cd /home/aym/equipement/frontend
+npm run dev
+```
+
+### Creating New Endpoints
+
+1. **Define Model** in `models/` (if new table)
+2. **Create Schemas** in `schemas/` (Request/Response)
+3. **Add Endpoint** in `api/v1/endpoints/`
+4. **Include Router** in `api/v1/api.py`
+5. **Create Migration**: `alembic revision --autogenerate -m "description"`
+6. **Review Migration**: Check generated file in `alembic/versions/`
+7. **Apply Migration**: `alembic upgrade head`
+
+**Example - Equipment Dependencies**:
+```python
+# 1. Model (models/equipment.py)
+class EquipmentDependency(Base):
+    __tablename__ = "equipment_dependencies"
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    parent_equipment_id = Column(UUID, ForeignKey("equipment.id"))
+    child_equipment_id = Column(UUID, ForeignKey("equipment.id"))
+    # ... metadata fields
+
+# 2. Schemas (schemas/equipment.py)
+class EquipmentDependencyCreate(BaseModel):
+    child_equipment_id: UUID
+    dependency_type: Optional[str]
+    
+# 3. Endpoint (api/v1/endpoints/equipment.py)
+@router.post("/{equipment_id}/dependencies")
+async def add_dependency(
+    equipment_id: UUID,
+    dependency_data: EquipmentDependencyCreate,
+    db: Session = Depends(get_db)
+):
+    # Check circular dependencies
+    if check_circular_dependency(db, equipment_id, dependency_data.child_equipment_id):
+        raise HTTPException(400, "Circular dependency detected")
+    # ... create dependency
+```
+
+### Creating New Frontend Pages
+
+1. **Create Page** in `pages/` (e.g., `TasksPage.tsx`)
+2. **Add Route** in `App.tsx`
+3. **Create Components** in `components/tasks/`
+4. **Add API Methods** in `services/api.ts`
+5. **Define Types** in `types/index.ts`
+
+## Best Practices
+
+### Backend
+- ✅ Always use `Depends(get_current_user)` for protected endpoints
+- ✅ Use Pydantic schemas for validation
+- ✅ Return proper HTTP status codes (201 for created, 204 for deleted)
+- ✅ Include timestamps (`created_at`, `updated_at`) on all models
+- ✅ Use UUIDs for primary keys
+- ✅ Create indexes on foreign keys and frequently queried fields
+- ❌ Don't expose internal IDs in error messages
+- ❌ Don't return hashed passwords in API responses
+
+### Frontend
+- ✅ Use TanStack Query for server state
+- ✅ Use React Router for navigation
+- ✅ Show loading states for async operations
+- ✅ Handle errors gracefully with user-friendly messages
+- ✅ Use TypeScript types from `types/index.ts`
+- ✅ Keep components small and focused
+- ❌ Don't store sensitive data in localStorage (only tokens)
+- ❌ Don't make API calls in useEffect (use TanStack Query)
+
+### Database
+- ✅ Always create migrations with `alembic revision --autogenerate`
+- ✅ Review migrations before applying
+- ✅ Test migrations on dev database first
+- ✅ Use meaningful migration messages
+- ❌ Don't edit migration files after applying
+- ❌ Don't drop tables with data in production
+
+## Environment Variables
+
+### Backend `.env`
+```bash
+DATABASE_URL=postgresql://postgres:postgres@localhost:5432/siteflow_equipements
+SECRET_KEY=your-secret-key-here
+BACKEND_CORS_ORIGINS=["http://localhost:5173","http://localhost:5175"]
+STORAGE_TYPE=local
+LOCAL_STORAGE_PATH=./uploads
+REDIS_URL=redis://localhost:6379/0
+```
+
+### Frontend `.env.local`
+```bash
+VITE_API_URL=http://localhost:8001
+```
+
+## Testing
+
+### Backend Tests (pytest)
+```bash
+cd backend
+source venv/bin/activate
+pytest
+pytest --cov=app tests/  # With coverage
+```
+
+### Frontend Tests
+```bash
+cd frontend
+npm test
+```
+
+## Deployment Notes
+
+### Production Checklist
+- [ ] Change `SECRET_KEY` to strong random value
+- [ ] Update CORS origins to production domains
+- [ ] Use environment variables for all secrets
+- [ ] Enable HTTPS
+- [ ] Use Gunicorn/Uvicorn workers for backend
+- [ ] Build frontend: `npm run build`
+- [ ] Set up reverse proxy (Nginx)
+- [ ] Configure database backups
+- [ ] Set up monitoring and logging
+- [ ] Use S3 for file storage (not local)
+
+## Quick Reference
+
+### API Documentation
+- Swagger UI: http://localhost:8001/api/v1/docs
+- ReDoc: http://localhost:8001/api/v1/redoc
+
+### Test Credentials
+- Admin: admin@example.com / admin123
+- Manager: manager@example.com / manager123
+- Technician: tech@example.com / tech123
+- Viewer: viewer@example.com / viewer123
+
+### Useful Commands
+```bash
+# Restart backend
+pkill -f "uvicorn main:app" && cd backend && source venv/bin/activate && uvicorn main:app --reload --port 8001 &
+
+# Restart frontend
+pkill -f "vite" && cd frontend && npm run dev &
+
+# Database shell
+psql -U postgres -d siteflow_equipements
+
+# Check what's running
+ps aux | grep -E "(uvicorn|vite)"
+```
+
+## Documentation Files
+- `README.md` - Project overview
+- `SETUP_GUIDE.md` - Detailed setup instructions
+- `API_QUICK_REFERENCE.md` - API endpoint examples
+- `IMPLEMENTATION_STATUS.md` - Feature completion status
+- `SUCCESS_RUNNING.md` - Running guide with troubleshooting
+- `TROUBLESHOOTING.md` - Common issues and solutions
+- `EQUIPMENT_DEPENDENCIES_IMPLEMENTATION.md` - Dependencies feature guide
+- `SETTINGS_CATEGORIES_FAMILIES.md` - Settings management guide
+- `DOCUMENT_FEATURE_COMPLETED.md` - Document management guide
+- `TECHNICAL_SHEETS_FEATURE.md` - Technical sheets guide
+
+## Implemented Features
+
+### Equipment Management
+- ✅ Equipment CRUD operations
+- ✅ Status management with custom statuses
+- ✅ Categories and Families
+- ✅ Document management with upload/download
+- ✅ QR code generation
+- ✅ Technical specifications (displayed in Information tab)
+- ✅ **Equipment Dependencies** - Tree structure with parent-child relationships
+
+### Equipment Dependencies Feature
+**Purpose**: Link equipment to show dependencies (e.g., "Drill requires Battery")
+
+**Structure**: 
+- Tree structure: one parent, multiple children
+- Prevents circular dependencies using BFS validation
+- Metadata: dependency_type, quantity, notes
+
+**UI Layout** (Equipment Detail Page):
+- **Information Tab**: Equipment info + Documents preview + Technical specifications
+- **Dependencies Tab**: Parent Equipment section + Child Equipment section + Add/Edit/Delete
+- **Documents Tab**: Full document management
+
+**API Endpoints**:
+- `GET /api/v1/equipment/{id}/dependencies` - List all dependencies
+- `POST /api/v1/equipment/{id}/dependencies` - Add child dependency
+- `PUT /api/v1/equipment/{id}/dependencies/{dep_id}` - Update metadata
+- `DELETE /api/v1/equipment/{id}/dependencies/{dep_id}` - Remove dependency
+
+**Validation Rules**:
+- ❌ Cannot create circular dependencies (A→B, B→A)
+- ❌ Cannot link equipment to itself
+- ✅ Backend validates using graph traversal (BFS)
+- ✅ Duplicate dependencies prevented
+
+**Frontend Component**: `DependencyManager.tsx`
+- Equipment selector (excludes current equipment)
+- Optional fields: dependency_type, quantity, notes
+- Real-time updates with TanStack Query
+- Visual indicators (arrows) for parent/child relationships
+
+### Maintenance Tasks
+- ✅ Task creation and management
+- ✅ Task status tracking
+- ✅ User assignment
+
+### User Management
+- ✅ Role-based access control
+- ✅ JWT authentication with refresh tokens
+
+## Phase 3 - Advanced Features (Not Yet Implemented)
+- Advanced checklist completion UI with all item types
+- Photo capture with camera access and annotations
+- Signature pad component with touch/mouse support
+- PDF report generation with templates
+- Real-time notification system with WebSocket
+- Analytics dashboard with charts
+- Advanced search and filtering
+- Bulk operations on equipment
+
+## Important Notes
+
+1. **Always activate venv** before running backend commands
+2. **CORS origins must NOT have trailing slashes**
+3. **Backend runs on port 8001** (not 8000)
+4. **Use bcrypt 4.x** (not 5.x) for compatibility
+5. **Hard refresh browser** after config changes
+6. **PostgreSQL and Redis run as system services** (not in Docker)
+7. **Check logs** when things fail: `/tmp/backend.log`, `/tmp/vite.log`
+
+## When Making Changes
+
+### Adding a New Model
+1. Create model in `backend/app/models/`
+2. Import in `backend/app/models/__init__.py`
+3. Create schemas in `backend/app/schemas/`
+4. Generate migration: `alembic revision --autogenerate -m "Add model_name"`
+5. Apply migration: `alembic upgrade head`
+
+### Adding API Endpoint
+1. Create/update router in `backend/app/api/v1/endpoints/`
+2. Add authentication: `Depends(get_current_user)`
+3. Add authorization if needed: `Depends(require_role([...]))`
+4. Document with docstrings
+5. Test in Swagger UI
+
+### Adding Frontend Feature
+1. Create types in `src/types/index.ts`
+2. Add API methods in `src/services/api.ts`
+3. Create components in appropriate folder
+4. Add page in `src/pages/`
+5. Update routing in `App.tsx`
+
+---
+
+**Remember**: This is a working MVP with core features complete. Follow these patterns when extending functionality.
+
+
