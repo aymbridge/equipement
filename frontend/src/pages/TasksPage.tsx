@@ -68,7 +68,7 @@ export function TasksPage() {
     mutationFn: (taskData: any) => api.createTask(taskData),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['tasks'] });
-      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
       setIsCreateDialogOpen(false);
     },
   });
@@ -78,7 +78,7 @@ export function TasksPage() {
     mutationFn: ({ id, data }: { id: string; data: any }) => api.updateTask(id, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['tasks'] });
-      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
       setEditingTask(null);
       setSelectedTask(null);
     },
@@ -89,7 +89,7 @@ export function TasksPage() {
     mutationFn: (id: string) => api.completeTask(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['tasks'] });
-      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
       setSelectedTask(null);
     },
   });
@@ -99,7 +99,7 @@ export function TasksPage() {
     mutationFn: (id: string) => api.deleteTask(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['tasks'] });
-      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
       setSelectedTask(null);
     },
   });

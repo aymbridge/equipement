@@ -12,6 +12,9 @@ import { Upload, File as FileIcon, Trash2, Download, Calendar, AlertTriangle, Ey
 import { format, isPast, parseISO } from 'date-fns';
 import type { Document, DocumentType } from '@/types';
 
+// For local dev, use relative paths (vite proxy handles it). For production, use full API URL.
+const API_BASE_URL = import.meta.env.VITE_API_URL ?? '';
+
 interface DocumentManagerProps {
   equipmentId: string;
   compact?: boolean;
@@ -292,7 +295,7 @@ export function DocumentManager({ equipmentId, compact = false }: DocumentManage
                       size="sm"
                       onClick={(e) => {
                         e.stopPropagation();
-                        window.open(`http://localhost:8001${doc.file_url}`, '_blank');
+                        window.open(`${API_BASE_URL}${doc.file_url}`, '_blank');
                       }}
                     >
                       <Download className="h-4 w-4" />

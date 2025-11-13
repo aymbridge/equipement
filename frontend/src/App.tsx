@@ -59,7 +59,7 @@ function AppRoutes() {
         <Route path="equipment/:id" element={<EquipmentDetailPage />} />
         <Route path="equipment/:id/edit" element={<EquipmentFormPage />} />
         <Route path="tasks" element={<TasksPage />} />
-        <Route path="reports" element={<div>Reports page - Coming soon</div>} />
+        {/* <Route path="reports" element={<div>Reports page - Coming soon</div>} /> */}
         <Route path="users" element={<UserManagementPage />} />
         <Route path="settings" element={<SettingsPage />} />
       </Route>

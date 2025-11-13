@@ -398,6 +398,17 @@ async def create_equipment(
     current_user: User = Depends(get_current_user)
 ):
     """Create new equipment"""
+    # Check if internal_code already exists (if provided)
+    if equipment_data.internal_code:
+        existing = db.query(Equipment).filter(
+            Equipment.internal_code == equipment_data.internal_code
+        ).first()
+        if existing:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Equipment with internal code '{equipment_data.internal_code}' already exists."
+            )
+    
     new_equipment = Equipment(
         **equipment_data.model_dump(),
         created_by=current_user.id
@@ -505,8 +516,21 @@ async def update_equipment(
             detail="Equipment not found"
         )
     
+    # Check if internal_code already exists for another equipment (if being updated)
+    update_data = equipment_data.model_dump(exclude_unset=True)
+    if 'internal_code' in update_data and update_data['internal_code']:
+        existing = db.query(Equipment).filter(
+            Equipment.internal_code == update_data['internal_code'],
+            Equipment.id != equipment_id
+        ).first()
+        if existing:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Equipment with internal code '{update_data['internal_code']}' already exists."
+            )
+    
     # Update fields
-    for field, value in equipment_data.model_dump(exclude_unset=True).items():
+    for field, value in update_data.items():
         setattr(equipment, field, value)
     
     db.commit()
@@ -520,7 +544,7 @@ async def delete_equipment(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    """Delete equipment (soft delete)"""
+    """Delete equipment and all its dependencies"""
     equipment = db.query(Equipment).filter(Equipment.id == equipment_id).first()
     if not equipment:
         raise HTTPException(
@@ -528,6 +552,13 @@ async def delete_equipment(
             detail="Equipment not found"
         )
     
+    # Delete all equipment dependencies where this equipment is either parent or child
+    db.query(EquipmentDependency).filter(
+        (EquipmentDependency.parent_equipment_id == equipment_id) |
+        (EquipmentDependency.child_equipment_id == equipment_id)
+    ).delete(synchronize_session=False)
+    
+    # Now delete the equipment (cascade will handle documents, tasks, etc.)
     db.delete(equipment)
     db.commit()
     return None

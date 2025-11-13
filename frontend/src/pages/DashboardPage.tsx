@@ -3,6 +3,8 @@ import { useAuth } from '@/lib/auth-context';
 import { api } from '@/services/api';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { StatusBadge } from '@/components/equipment/StatusBadge';
+import { TaskStatusBadge } from '@/components/tasks/TaskStatusBadge';
+import { TaskStatus } from '@/types';
 import { Package, ClipboardList, Wrench, AlertCircle } from 'lucide-react';
 
 export function DashboardPage() {
@@ -12,6 +14,7 @@ export function DashboardPage() {
     queryKey: ['dashboard-stats'],
     queryFn: () => api.getDashboardStats(),
     refetchInterval: 30000, // Refresh every 30 seconds
+    staleTime: 0, // Always fetch fresh data
   });
 
   if (isLoading) {
@@ -51,12 +54,12 @@ export function DashboardPage() {
 
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Pending Tasks</CardTitle>
+            <CardTitle className="text-sm font-medium">Active Tasks</CardTitle>
             <ClipboardList className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">{stats?.pending_tasks || 0}</div>
-            <p className="text-xs text-muted-foreground">Tasks awaiting completion</p>
+            <p className="text-xs text-muted-foreground">Pending + In Progress</p>
           </CardContent>
         </Card>
 
@@ -113,14 +116,15 @@ export function DashboardPage() {
               <CardDescription>Current task distribution</CardDescription>
             </CardHeader>
             <CardContent>
-              <div className="space-y-2">
+              <div className="space-y-3">
                 {Object.keys(stats.tasks_by_status).length > 0 ? (
                   Object.entries(stats.tasks_by_status).map(([status, count]) => (
                     <div key={status} className="flex justify-between items-center">
-                      <span className="text-sm font-medium">
-                        {status.replace('TaskStatus.', '').replace(/_/g, ' ')}
-                      </span>
-                      <span className="text-sm text-gray-600">{count}</span>
+                      <TaskStatusBadge 
+                        status={status as TaskStatus}
+                        className="flex-shrink-0"
+                      />
+                      <span className="text-lg font-bold text-gray-700">{count}</span>
                     </div>
                   ))
                 ) : (

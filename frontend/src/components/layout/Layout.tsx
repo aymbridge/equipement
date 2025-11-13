@@ -14,7 +14,7 @@ export function Layout() {
     { name: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
     { name: 'Equipment', href: '/equipment', icon: Package },
     { name: 'Tasks', href: '/tasks', icon: Wrench },
-    { name: 'Reports', href: '/reports', icon: FileText },
+    // { name: 'Reports', href: '/reports', icon: FileText }, // Hidden for now
     ...(user?.role === UserRole.ADMINISTRATOR ? [
       { name: 'Users', href: '/users', icon: Users },
       { name: 'Settings', href: '/settings', icon: Settings }

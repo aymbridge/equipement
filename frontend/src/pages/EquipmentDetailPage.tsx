@@ -13,6 +13,9 @@ import { DependencyManager } from '@/components/equipment/DependencyManager';
 import { ArrowLeft, Edit, QrCode, MapPin, Calendar, FileText, Eye, File as FileIcon } from 'lucide-react';
 import { format, parseISO, isPast } from 'date-fns';
 
+// For local dev, use relative paths (vite proxy handles it). For production, use full API URL.
+const API_BASE_URL = import.meta.env.VITE_API_URL ?? '';
+
 export function EquipmentDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -70,7 +73,7 @@ export function EquipmentDetailPage() {
             Edit
           </Button>
           {equipment.qr_code && (
-            <Button variant="outline" onClick={() => window.open(`http://localhost:8001${equipment.qr_code}`, '_blank')}>
+            <Button variant="outline" onClick={() => window.open(`${API_BASE_URL}${equipment.qr_code}`, '_blank')}>
               <QrCode className="h-4 w-4 mr-2" />
               QR Code
             </Button>

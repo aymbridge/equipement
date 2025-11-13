@@ -5,9 +5,18 @@ import { api } from '@/services/api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { ArrowLeft, Save } from 'lucide-react';
-import { Equipment, EquipmentStatus } from '@/types';
-import { useEffect } from 'react';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { ArrowLeft, Save, Trash2 } from 'lucide-react';
+import { Equipment, EquipmentStatus, UserRole } from '@/types';
+import { useEffect, useState } from 'react';
+import { useAuth } from '@/lib/auth-context';
 
 interface EquipmentFormData {
   name: string;
@@ -23,7 +32,9 @@ export function EquipmentFormPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { user } = useAuth();
   const isEdit = !!id && id !== 'new';
+  const [showDeleteDialog, setShowDeleteDialog] = useState(false);
 
   // Load equipment if editing
   const { data: equipment, isLoading } = useQuery({
@@ -88,6 +99,20 @@ export function EquipmentFormPage() {
     },
   });
 
+  // Delete mutation
+  const deleteMutation = useMutation({
+    mutationFn: () => api.deleteEquipment(id!),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['equipment'] });
+      navigate('/equipment');
+    },
+  });
+
+  const handleDelete = () => {
+    deleteMutation.mutate();
+    setShowDeleteDialog(false);
+  };
+
   const onSubmit = (data: EquipmentFormData) => {
     // Clean up empty strings
     const cleanData = {
@@ -118,25 +143,40 @@ export function EquipmentFormPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center gap-4">
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => navigate('/equipment')}
-        >
-          <ArrowLeft className="h-4 w-4 mr-2" />
-          Back
-        </Button>
-        <div>
-          <h1 className="text-3xl font-bold">
-            {isEdit ? 'Edit Equipment' : 'Add New Equipment'}
-          </h1>
-          <p className="text-gray-600">
-            {isEdit
-              ? 'Update equipment details'
-              : 'Create a new equipment entry'}
-          </p>
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-4">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => navigate('/equipment')}
+          >
+            <ArrowLeft className="h-4 w-4 mr-2" />
+            Back
+          </Button>
+          <div>
+            <h1 className="text-3xl font-bold">
+              {isEdit ? 'Edit Equipment' : 'Add New Equipment'}
+            </h1>
+            <p className="text-gray-600">
+              {isEdit
+                ? 'Update equipment details'
+                : 'Create a new equipment entry'}
+            </p>
+          </div>
         </div>
+        
+        {/* Delete button - only visible for admins when editing */}
+        {isEdit && user?.role === UserRole.ADMINISTRATOR && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setShowDeleteDialog(true)}
+            className="text-red-600 hover:text-red-700 hover:bg-red-50"
+          >
+            <Trash2 className="h-4 w-4 mr-2" />
+            Delete
+          </Button>
+        )}
       </div>
 
       <form onSubmit={handleSubmit(onSubmit)}>
@@ -266,12 +306,52 @@ export function EquipmentFormPage() {
         {mutation.isError && (
           <div className="mt-4 p-4 bg-red-50 border border-red-200 rounded-md">
             <p className="text-sm text-red-600">
-              Failed to {isEdit ? 'update' : 'create'} equipment. Please try
-              again.
+              {mutation.error instanceof Error && 'response' in mutation.error && 
+               (mutation.error as any).response?.data?.detail
+                ? (mutation.error as any).response.data.detail
+                : `Failed to ${isEdit ? 'update' : 'create'} equipment. Please try again.`}
             </p>
           </div>
         )}
       </form>
+
+      {/* Delete Confirmation Dialog */}
+      <Dialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete Equipment</DialogTitle>
+            <DialogDescription>
+              Are you sure you want to delete this equipment? This action cannot be undone.
+              {equipment && (
+                <span className="block mt-2 font-medium text-gray-900">
+                  {equipment.name}
+                </span>
+              )}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setShowDeleteDialog(false)}
+              disabled={deleteMutation.isPending}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={handleDelete}
+              disabled={deleteMutation.isPending}
+            >
+              {deleteMutation.isPending ? 'Deleting...' : 'Delete'}
+            </Button>
+          </DialogFooter>
+          {deleteMutation.isError && (
+            <p className="text-sm text-red-600 mt-2">
+              Failed to delete equipment. Please try again.
+            </p>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

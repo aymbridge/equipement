@@ -390,6 +390,23 @@ api.getEquipment({ page: 1, page_size: 1000 })
 api.getEquipment({ page: 1, page_size: 100 })
 ```
 
+### Issue: Select.Item Empty String Error
+**Symptom**: `A <Select.Item /> must have a value prop that is not an empty string`
+
+**Common Cause**: Using empty string as SelectItem value (Radix UI doesn't allow this)
+
+**Solution**: Use placeholder values like "all", "unassigned", etc. instead of empty strings
+```typescript
+// ❌ Wrong - empty string value
+<SelectItem value="">All Statuses</SelectItem>
+
+// ✅ Correct - use placeholder value
+<SelectItem value="all">All Statuses</SelectItem>
+
+// Then convert in onValueChange
+onValueChange={(value) => setFilter(value === 'all' ? '' : value)}
+```
+
 ## Development Workflow
 
 ### Starting Development Servers
@@ -443,6 +460,41 @@ async def add_dependency(
     if check_circular_dependency(db, equipment_id, dependency_data.child_equipment_id):
         raise HTTPException(400, "Circular dependency detected")
     # ... create dependency
+```
+
+**Example - Task Filtering with Multiple Criteria**:
+```python
+# Backend endpoint with enhanced filters
+@router.get("", response_model=MaintenanceTaskListResponse)
+async def list_tasks(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    search: Optional[str] = None,  # Search in title/description
+    status: Optional[str] = None,
+    task_type: Optional[str] = None,
+    priority: Optional[str] = None,
+    assigned_to: Optional[UUID] = None,
+    equipment_id: Optional[UUID] = None,
+    due_date_from: Optional[datetime] = None,
+    due_date_to: Optional[datetime] = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    query = db.query(MaintenanceTask)
+    
+    # Apply search filter
+    if search:
+        query = query.filter(or_(
+            MaintenanceTask.title.ilike(f"%{search}%"),
+            MaintenanceTask.description.ilike(f"%{search}%")
+        ))
+    
+    # Apply other filters...
+    if status:
+        query = query.filter(MaintenanceTask.status == status)
+    # ... more filters
+    
+    return paginated_results
 ```
 
 ### Creating New Frontend Pages
@@ -565,6 +617,7 @@ ps aux | grep -E "(uvicorn|vite)"
 - `SUCCESS_RUNNING.md` - Running guide with troubleshooting
 - `TROUBLESHOOTING.md` - Common issues and solutions
 - `EQUIPMENT_DEPENDENCIES_IMPLEMENTATION.md` - Dependencies feature guide
+- `MAINTENANCE_TASKS_IMPLEMENTATION.md` - Task management feature guide
 - `SETTINGS_CATEGORIES_FAMILIES.md` - Settings management guide
 - `DOCUMENT_FEATURE_COMPLETED.md` - Document management guide
 - `TECHNICAL_SHEETS_FEATURE.md` - Technical sheets guide
@@ -612,23 +665,62 @@ ps aux | grep -E "(uvicorn|vite)"
 - Visual indicators (arrows) for parent/child relationships
 
 ### Maintenance Tasks
-- ✅ Task creation and management
-- ✅ Task status tracking
-- ✅ User assignment
+- ✅ Complete task management system with full CRUD operations
+- ✅ Task creation with all fields (equipment, title, type, priority, assignee, due date)
+- ✅ Task status tracking (PENDING, IN_PROGRESS, COMPLETED, CANCELLED)
+- ✅ Priority levels (LOW, MEDIUM, HIGH, URGENT) with visual indicators
+- ✅ Task types (PREVENTIVE, CORRECTIVE, CALIBRATION, REPAIR, INSPECTION)
+- ✅ User assignment with dropdown selector
+- ✅ Due date tracking with overdue indicators
+- ✅ Recurring tasks support (cron expression storage)
+- ✅ Enhanced filtering (search, status, priority, type, assignee, equipment, date ranges)
+- ✅ Task statistics endpoint for dashboard
+- ✅ Complete frontend UI (TasksPage, TaskCard, TaskFormDialog, TaskDetailDialog, TaskFilters)
+- ✅ Color-coded badges (status, priority)
+- ✅ Real-time dashboard sync
+
+**API Endpoints**:
+- `GET /api/v1/tasks` - List with advanced filters (search, status, task_type, priority, assigned_to, equipment_id, date ranges)
+- `POST /api/v1/tasks` - Create new task
+- `GET /api/v1/tasks/{id}` - Get task details
+- `PUT /api/v1/tasks/{id}` - Update task
+- `DELETE /api/v1/tasks/{id}` - Delete task
+- `POST /api/v1/tasks/{id}/complete` - Mark as completed
+- `GET /api/v1/tasks/statistics` - Get task metrics
+
+**Frontend Components**:
+- `TasksPage.tsx` - Main tasks page with list and filters
+- `TaskCard.tsx` - Individual task card with badges and metadata
+- `TaskFormDialog.tsx` - Create/edit form with all fields
+- `TaskDetailDialog.tsx` - View details with edit/complete/delete actions
+- `TaskFilters.tsx` - Comprehensive filter panel
+- `PriorityBadge.tsx` - Color-coded priority indicator
+- `TaskStatusBadge.tsx` - Color-coded status indicator
+
+**Visual Design**:
+- Priority colors: Gray (Low), Blue (Medium), Orange (High), Red (Urgent)
+- Status colors: Yellow (Pending), Blue (In Progress), Green (Completed), Gray (Cancelled)
+- Overdue tasks: Red border, alert icon, "Overdue" label
+- Responsive grid layout with sidebar filters
 
 ### User Management
 - ✅ Role-based access control
 - ✅ JWT authentication with refresh tokens
 
 ## Phase 3 - Advanced Features (Not Yet Implemented)
+- Task dependencies (model and UI to prevent completion until dependencies met)
+- Recurring task automation (background service to auto-create recurring tasks)
+- Advanced recurring pattern selector UI (presets for Daily/Weekly/Monthly)
 - Advanced checklist completion UI with all item types
 - Photo capture with camera access and annotations
 - Signature pad component with touch/mouse support
 - PDF report generation with templates
 - Real-time notification system with WebSocket
-- Analytics dashboard with charts
-- Advanced search and filtering
-- Bulk operations on equipment
+- Email notifications for task assignments and overdue alerts
+- Task templates for quick creation
+- Bulk operations on tasks
+- Calendar and Kanban views for tasks
+- Task comments and discussion threads
 
 ## Important Notes
 
@@ -639,6 +731,9 @@ ps aux | grep -E "(uvicorn|vite)"
 5. **Hard refresh browser** after config changes
 6. **PostgreSQL and Redis run as system services** (not in Docker)
 7. **Check logs** when things fail: `/tmp/backend.log`, `/tmp/vite.log`
+8. **Dashboard auto-refreshes** every 30 seconds with staleTime: 0
+9. **Task mutations invalidate dashboard** stats for real-time sync
+10. **Select components** must use non-empty values (use "all", "unassigned", etc.)
 
 ## When Making Changes
 
@@ -662,6 +757,36 @@ ps aux | grep -E "(uvicorn|vite)"
 3. Create components in appropriate folder
 4. Add page in `src/pages/`
 5. Update routing in `App.tsx`
+6. Invalidate queries after mutations for real-time updates
+
+**Example - Task Management Pattern**:
+```typescript
+// In TasksPage.tsx
+const createMutation = useMutation({
+  mutationFn: (taskData: any) => api.createTask(taskData),
+  onSuccess: () => {
+    // Invalidate both tasks list and dashboard
+    queryClient.invalidateQueries({ queryKey: ['tasks'] });
+    queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
+    closeDialog();
+  },
+});
+```
+
+### Dashboard Sync Pattern
+**Important**: Always invalidate `dashboard-stats` query when modifying tasks or equipment:
+```typescript
+// After creating, updating, completing, or deleting tasks
+queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
+
+// Dashboard query configuration
+useQuery({
+  queryKey: ['dashboard-stats'],
+  queryFn: () => api.getDashboardStats(),
+  refetchInterval: 30000, // Auto-refresh every 30 seconds
+  staleTime: 0, // Always fetch fresh data
+});
+```
 
 ---
 

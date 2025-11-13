@@ -42,17 +42,18 @@ async def get_dashboard_stats(
         Equipment.status == EquipmentStatus.IN_MAINTENANCE
     ).count()
     
-    # Pending tasks
+    # Pending tasks (PENDING + IN_PROGRESS = active tasks)
     pending_tasks = db.query(MaintenanceTask).filter(
-        MaintenanceTask.status == TaskStatus.PENDING
+        MaintenanceTask.status.in_([TaskStatus.PENDING, TaskStatus.IN_PROGRESS])
     ).count()
     
-    # Overdue tasks (pending tasks with due_date in the past)
+    # Overdue tasks (active tasks with due_date in the past)
     now = datetime.utcnow()
     overdue_tasks = db.query(MaintenanceTask).filter(
         and_(
-            MaintenanceTask.status == TaskStatus.PENDING,
-            MaintenanceTask.due_date < now
+            MaintenanceTask.status.in_([TaskStatus.PENDING, TaskStatus.IN_PROGRESS]),
+            MaintenanceTask.due_date < now,
+            MaintenanceTask.due_date.isnot(None)
         )
     ).count()
     
@@ -63,7 +64,8 @@ async def get_dashboard_stats(
     ).group_by(Equipment.status).all()
     
     equipment_by_status = {
-        str(status): count for status, count in equipment_by_status_raw
+        status.value if hasattr(status, 'value') else str(status): count 
+        for status, count in equipment_by_status_raw
     }
     
     # Tasks by status
@@ -73,7 +75,8 @@ async def get_dashboard_stats(
     ).group_by(MaintenanceTask.status).all()
     
     tasks_by_status = {
-        str(status): count for status, count in tasks_by_status_raw
+        status.value if hasattr(status, 'value') else str(status): count 
+        for status, count in tasks_by_status_raw
     }
     
     return DashboardStats(
